@@ -1,0 +1,329 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { FiRefreshCw, FiCheck, FiEye, FiLogOut, FiPlus, FiSearch } from 'react-icons/fi';
+import api from '../api/axiosClient';
+import RegistroMovimiento from '../components/RegistroMovimiento';
+import './Admin/Admin.css';
+
+export default function Admin() {
+  const navigate = useNavigate();
+  const [movimientos, setMovimientos] = useState({
+    data: [],
+    pagination: { total: 0, limit: 10, offset: 0 }
+  });
+  const [filtros, setFiltros] = useState({
+    cuit: '',
+    fechaDesde: '',
+    fechaHasta: ''
+  });
+  const [loading, setLoading] = useState(false);
+  const [showRegistro, setShowRegistro] = useState(false);
+  const [userRol, setUserRol] = useState('usuario');
+  const [stats, setStats] = useState({
+    total: 0,
+    pending: 0,
+    completed: 0
+  });
+
+  const fetchMovimientos = async (nuevosFiltros = null) => {
+    try {
+      setLoading(true);
+      const filtrosActuales = nuevosFiltros !== null ? nuevosFiltros : filtros;
+      
+      const params = new URLSearchParams();
+      if (filtrosActuales.cuit) params.append('cuit', filtrosActuales.cuit);
+      if (filtrosActuales.fechaDesde) params.append('fechaDesde', filtrosActuales.fechaDesde);
+      if (filtrosActuales.fechaHasta) params.append('fechaHasta', filtrosActuales.fechaHasta);
+      
+      const res = await api.get(`/transacciones?${params.toString()}`);
+      
+      setMovimientos({
+        data: res.data.data || [],
+        pagination: res.data.pagination || { total: 0, limit: 10, offset: 0 }
+      });
+      
+      // Actualizar estadísticas
+      const total = res.data.pagination?.total || 0;
+      const pending = res.data.data?.filter(m => m.estado === 'PENDIENTE').length || 0;
+      setStats({
+        total,
+        pending,
+        completed: total - pending
+      });
+    } catch (error) {
+      console.error('Error al cargar movimientos:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchMovimientos();
+  }, []);
+
+  const handleFiltroChange = (e) => {
+    const { name, value } = e.target;
+    setFiltros(prev => ({
+      ...prev,
+      [name]: value
+    }));
+  };
+
+  const handleFiltroSubmit = (e) => {
+    e.preventDefault();
+    fetchMovimientos(filtros);
+  };
+
+  const limpiarFiltros = () => {
+    const filtrosIniciales = { cuit: '', fechaDesde: '', fechaHasta: '' };
+    setFiltros(filtrosIniciales);
+    fetchMovimientos(filtrosIniciales);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('token');
+    navigate('/login');
+  };
+
+  const handleApprove = async (id) => {
+    try {
+      await api.post('/transacciones/aprobar', { id, aprobador: 'admin' });
+      await fetchMovimientos(); // Actualizar datos después de aprobar
+    } catch (error) {
+      console.error('Error al aprobar transacción:', error);
+    }
+  };
+
+  const formatCurrency = (amount) => {
+    return new Intl.NumberFormat('es-AR', {
+      style: 'currency',
+      currency: 'ARS',
+      minimumFractionDigits: 2
+    }).format(amount);
+  };
+
+  const verDetalleMovimiento = (id) => {
+    // Implementar lógica para ver detalles del movimiento
+  };
+
+  const aprobarMovimiento = async (id) => {
+    try {
+      await api.post('/transacciones/aprobar', { id, aprobador: 'admin' });
+      fetchMovimientos(); // Actualizar la lista después de aprobar
+    } catch (error) {
+      console.error('Error al aprobar movimiento:', error);
+    }
+  };
+
+  return (
+    <div className="admin-container">
+      <div className="admin-header">
+        <h1 className="admin-title">Panel de Administración</h1>
+        <div className="header-actions">
+          {userRol === 'admin' && (
+            <button 
+              onClick={() => setShowRegistro(!showRegistro)} 
+              className="action-btn"
+            >
+              <FiPlus /> {showRegistro ? 'Ocultar Formulario' : 'Nuevo Movimiento'}
+            </button>
+          )}
+          <button 
+            onClick={fetchMovimientos} 
+            className="refresh-btn"
+            disabled={loading}
+          >
+            <FiRefreshCw className={loading ? 'spinning' : ''} />
+            {loading ? ' Actualizando...' : ' Actualizar'}
+          </button>
+          <button 
+            onClick={handleLogout} 
+            className="logout-btn"
+            title="Cerrar sesión"
+          >
+            <FiLogOut /> Cerrar sesión
+          </button>
+        </div>
+      </div>
+
+      {showRegistro && (
+        <RegistroMovimiento onMovimientoCreado={() => {
+          setShowRegistro(false);
+          fetchMovimientos(); // Actualizar la lista de movimientos
+        }} />
+      )}
+
+      <div className="stats-container">
+        <div className="stat-card">
+          <h3>Total Transacciones</h3>
+          <p className="stat-number">{stats.total}</p>
+        </div>
+        <div className="stat-card">
+          <h3>Pendientes</h3>
+          <p className="stat-number stat-pending">{stats.pending}</p>
+        </div>
+        <div className="stat-card">
+          <h3>Completadas</h3>
+          <p className="stat-number stat-completed">{stats.completed}</p>
+        </div>
+      </div>
+
+      <div className="filtros-container">
+        <h3>Filtrar Movimientos</h3>
+        <form onSubmit={handleFiltroSubmit} className="filtros-form">
+          <div className="form-group">
+            <label>CUIT del Cliente</label>
+            <input
+              type="text"
+              name="cuit"
+              value={filtros.cuit}
+              onChange={handleFiltroChange}
+              placeholder="Buscar por CUIT"
+            />
+          </div>
+          
+          <div className="form-group">
+            <label>Fecha desde</label>
+            <input
+              type="date"
+              name="fechaDesde"
+              value={filtros.fechaDesde}
+              onChange={handleFiltroChange}
+            />
+          </div>
+          
+          <div className="form-group">
+            <label>Fecha hasta</label>
+            <input
+              type="date"
+              name="fechaHasta"
+              value={filtros.fechaHasta}
+              onChange={handleFiltroChange}
+            />
+          </div>
+          
+          <div className="form-actions">
+            <button type="submit" className="action-btn">
+              <FiSearch /> Buscar
+            </button>
+            <button 
+              type="button" 
+              onClick={limpiarFiltros}
+              className="btn-secundary"
+            >
+              Limpiar Filtros
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div className="transactions-container">
+        <div className="table-header">
+          <h2>Movimientos de Clientes</h2>
+          <div className="table-actions">
+            <span className="total-count">
+              Mostrando {movimientos.data.length} de {movimientos.pagination.total} movimientos
+            </span>
+          </div>
+        </div>
+        
+        <div className="table-responsive">
+          <table className="transactions-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Fecha</th>
+                <th>Cliente</th>
+                <th>Descripción</th>
+                <th>Tipo</th>
+                <th>Monto</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {movimientos.data.length > 0 ? (
+                movimientos.data.map((mov) => (
+                  <tr key={mov.id}>
+                    <td>{mov.id}</td>
+                    <td>{new Date(mov.created_at).toLocaleString()}</td>
+                    <td>
+                      <div className="client-info">
+                        <div className="client-name">{mov.nombre_cliente || 'Cliente'}</div>
+                        <div className="client-cuit">{mov.cuit}</div>
+                      </div>
+                    </td>
+                    <td>{mov.descripcion || 'Sin descripción'}</td>
+                    <td>
+                      <span className={`tipo-movimiento ${mov.tipo.toLowerCase()}`}>
+                        {mov.tipo}
+                      </span>
+                    </td>
+                    <td className={`amount ${mov.tipo === 'ACREDITACION' ? 'text-success' : 'text-danger'}`}>
+                      {mov.tipo === 'ACREDITACION' ? '+' : '-'}{formatCurrency(mov.montoBruto)}
+                    </td>
+                    <td>
+                      <span className={`status-badge ${mov.estado.toLowerCase()}`}>
+                        {mov.estado}
+                      </span>
+                    </td>
+                    <td>
+                      <button 
+                        className="btn-icon" 
+                        title="Ver detalles"
+                        onClick={() => verDetalleMovimiento(mov.id)}
+                      >
+                        <FiEye />
+                      </button>
+                      {mov.estado === 'PENDIENTE' && (
+                        <button 
+                          className="btn-icon success" 
+                          title="Aprobar movimiento"
+                          onClick={() => aprobarMovimiento(mov.id)}
+                        >
+                          <FiCheck />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan="8" className="no-results">
+                    No se encontraron movimientos con los filtros actuales
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      
+      {movimientos.pagination.total > movimientos.pagination.limit && (
+        <div className="pagination">
+          <button 
+            disabled={movimientos.pagination.offset === 0}
+            onClick={() => {
+              const newOffset = Math.max(0, movimientos.pagination.offset - movimientos.pagination.limit);
+              fetchMovimientos({ ...filtros, offset: newOffset });
+            }}
+          >
+            Anterior
+          </button>
+          <span>
+            Página {Math.floor(movimientos.pagination.offset / movimientos.pagination.limit) + 1} de {Math.ceil(movimientos.pagination.total / movimientos.pagination.limit)}
+          </span>
+          <button 
+            disabled={movimientos.pagination.offset + movimientos.pagination.limit >= movimientos.pagination.total}
+            onClick={() => {
+              const newOffset = movimientos.pagination.offset + movimientos.pagination.limit;
+              fetchMovimientos({ ...filtros, offset: newOffset });
+            }}
+          >
+            Siguiente
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
